@@ -1,0 +1,1 @@
+- [GitHub CLI authentication](github-cli-auth.md) — GitHub App attachment may not authenticate local HTTPS pushes; verify Git CLI access separately.
