@@ -2,6 +2,7 @@
 #include <gtest/gtest.h>
 
 #include <format>
+#include <ostream>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -18,6 +19,11 @@ struct ParseCase {
     const char* expected;  // canonical text, or nullptr when parsing must fail
     ParseError error;
 };
+
+// Readable test names in ctest/gtest output, e.g. "input='12a3'".
+void PrintTo(const ParseCase& c, std::ostream* os) {
+    *os << "input='" << c.input << "'";
+}
 
 class BigIntParse : public ::testing::TestWithParam<ParseCase> {};
 
