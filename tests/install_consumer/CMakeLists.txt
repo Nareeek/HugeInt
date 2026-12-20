@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.25)
+project(consumer CXX)
+find_package(hugeint 0.1 REQUIRED)
+add_executable(demo main.cpp)
+target_link_libraries(demo PRIVATE hugeint::hugeint)

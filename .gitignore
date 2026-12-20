@@ -1,6 +1,27 @@
+# Build trees
+/build/
+/out/
+cmake-build-*/
+compile_commands.json
+
+# Objects and binaries
+*.o
+*.obj
+*.a
+*.lib
+*.exe
+
+# Editors and tools
+.vscode/
+.idea/
 .ccls-cache/
+.cache/
 .breakpoints
 .replit
-*.o
 replit.nix
-main
+.agents/
+
+# Fuzzing artefacts
+crash-*
+leak-*
+timeout-*
