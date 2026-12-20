@@ -1,0 +1,114 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: ${{ matrix.os }} · ${{ matrix.compiler }} · ${{ matrix.preset }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04,  compiler: gcc,   cxx: g++,     preset: debug   }
+          - { os: ubuntu-24.04,  compiler: gcc,   cxx: g++,     preset: release }
+          - { os: ubuntu-24.04,  compiler: clang, cxx: clang++, preset: debug   }
+          - { os: ubuntu-24.04,  compiler: clang, cxx: clang++, preset: release }
+          - { os: macos-latest,  compiler: apple-clang, cxx: clang++, preset: release }
+          - { os: windows-2022,  compiler: msvc,  cxx: cl,      preset: release }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+      - name: Install Ninja
+        uses: seanmiddleditch/gha-setup-ninja@v5
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }} -G Ninja -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }}
+
+  sanitizers:
+    name: ASan + UBSan
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - run: cmake --preset asan -G Ninja -DCMAKE_CXX_COMPILER=g++
+      - run: cmake --build --preset asan
+      - run: ctest --preset asan
+
+  coverage:
+    name: Coverage
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build gcovr
+      - run: cmake --preset coverage -G Ninja -DCMAKE_CXX_COMPILER=g++
+      - run: cmake --build --preset coverage
+      - run: ctest --preset coverage
+      - name: Report (fails below 90% line coverage of the library)
+        run: |
+          gcovr -r . --filter 'src/' --filter 'include/' --fail-under-line 90 \
+                --txt coverage.txt build/coverage
+          cat coverage.txt
+          { echo '### Line coverage'; echo '```'; cat coverage.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  static-analysis:
+    name: clang-format + clang-tidy
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build clang-format-18 clang-tidy-18
+      - name: clang-format
+        run: |
+          git ls-files '*.cpp' '*.hpp' ':!:legacy/**' | xargs clang-format-18 --dry-run --Werror
+      - name: clang-tidy
+        run: |
+          cmake --preset debug -G Ninja -DCMAKE_CXX_COMPILER=clang++-18 -DHUGEINT_BUILD_TESTS=OFF
+          clang-tidy-18 -p build/debug src/bigint.cpp apps/cli/main.cpp
+
+  fuzz:
+    name: Fuzz (60 s)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build clang-18 libclang-rt-18-dev
+      - run: cmake --preset fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++-18
+      - run: cmake --build --preset fuzz
+      - name: Run fuzzer
+        run: |
+          mkdir -p corpus && cp tests/fuzz/corpus/* corpus/
+          ./build/fuzz/tests/fuzz/fuzz_bigint corpus -max_total_time=60 -max_len=8192
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-crashes
+          path: crash-*
+
+  install:
+    name: Install + find_package
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - run: cmake --preset release -G Ninja -DHUGEINT_BUILD_TESTS=OFF
+      - run: cmake --build --preset release
+      - run: cmake --install build/release --prefix "$RUNNER_TEMP/hugeint"
+      - name: Build and run a consumer project
+        run: |
+          cmake -S tests/install_consumer -B build/consumer -G Ninja -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/hugeint"
+          cmake --build build/consumer
+          ./build/consumer/demo | grep -q '= 1219326311370217952237463801111263526900$'

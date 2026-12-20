@@ -1,0 +1,5 @@
+add_executable(hugeint-cli main.cpp)
+target_link_libraries(hugeint-cli PRIVATE hugeint::hugeint)
+set_target_properties(hugeint-cli PROPERTIES CXX_EXTENSIONS OFF)
+hugeint_set_project_warnings(hugeint-cli)
+install(TARGETS hugeint-cli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
